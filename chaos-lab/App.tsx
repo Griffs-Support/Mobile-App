@@ -3,7 +3,6 @@ import { StatusBar, View, StyleSheet, Platform } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useFonts, FredokaOne_400Regular } from '@expo-google-fonts/fredoka-one';
-import * as SplashScreen from 'expo-font';
 import { useGameStore } from './src/store/gameStore';
 import { COLORS } from './src/constants/colors';
 import {
@@ -12,10 +11,9 @@ import {
   getBestScore,
   getUsername,
   incrementSessionCount,
-  getHasReached500,
-  setHasReached500,
 } from './src/utils/storage';
 import { setHapticsEnabled } from './src/utils/haptics';
+import { initSentry, setUserContext } from './src/utils/sentry';
 
 // Screens
 import { HomeScreen } from './src/screens/HomeScreen';
@@ -42,6 +40,9 @@ export default function App() {
 
   const initializeApp = async () => {
     try {
+      // Initialize Sentry crash reporting
+      initSentry();
+
       // Load saved data
       const [settings, gems, bestScore, username] = await Promise.all([
         getSettings(),
@@ -55,7 +56,10 @@ export default function App() {
       setHapticsEnabled(settings.hapticsEnabled);
       store.setGems(gems);
       store.setBestScore(bestScore);
-      if (username) store.setUsername(username);
+      if (username) {
+        store.setUsername(username);
+        setUserContext(username);
+      }
 
       // Track session
       const sessionCount = await incrementSessionCount();

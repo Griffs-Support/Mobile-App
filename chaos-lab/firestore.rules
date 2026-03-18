@@ -1,0 +1,13 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /leaderboard/{username} {
+      allow read: if true;
+      allow write: if request.resource.data.keys().hasAll(['username', 'score', 'timestamp'])
+                   && request.resource.data.score is number
+                   && request.resource.data.score >= 0
+                   && request.resource.data.username is string
+                   && request.resource.data.username.size() <= 16;
+    }
+  }
+}

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { StyleSheet, View, Dimensions } from 'react-native';
 import {
   GestureDetector,
@@ -23,7 +23,10 @@ import { BeakerComponent } from '../components/Beaker';
 import { IngredientComponent } from '../components/Ingredient';
 import { Scientist } from '../components/Scientist';
 import { PowerUpBar } from '../components/PowerUpBar';
-import { ParticleSystem } from '../components/ParticleSystem';
+import { SkiaParticles } from '../components/SkiaParticles';
+import { SkiaGlow } from '../components/SkiaGlow';
+import { NeonGrid } from '../components/NeonGrid';
+import { LevelUpOverlay } from '../components/LevelUpOverlay';
 import { HUD } from '../components/HUD';
 
 const { width, height } = Dimensions.get('window');
@@ -38,6 +41,9 @@ export const GameScreen: React.FC<GameScreenProps> = ({ onGameOver }) => {
   const shakeX = useSharedValue(0);
   const flashOpacity = useSharedValue(0);
   const flashColor = useSharedValue('rgba(255,0,0,0)');
+  const [showLevelUp, setShowLevelUp] = useState(false);
+  const [levelUpTier, setLevelUpTier] = useState(0);
+  const prevSpeedTierRef = useRef(0);
 
   useEffect(() => {
     store.resetGame();
@@ -53,6 +59,20 @@ export const GameScreen: React.FC<GameScreenProps> = ({ onGameOver }) => {
       onGameOver();
     }
   }, [store.phase]);
+
+  // Watch for level up (every 10 speed tiers)
+  useEffect(() => {
+    const currentTier = store.speedTier;
+    if (
+      currentTier > 0 &&
+      currentTier !== prevSpeedTierRef.current &&
+      currentTier % GAME_CONFIG.levelUpInterval === 0
+    ) {
+      setLevelUpTier(currentTier / GAME_CONFIG.levelUpInterval);
+      setShowLevelUp(true);
+    }
+    prevSpeedTierRef.current = currentTier;
+  }, [store.speedTier]);
 
   // Screen shake effect
   useEffect(() => {
@@ -88,7 +108,6 @@ export const GameScreen: React.FC<GameScreenProps> = ({ onGameOver }) => {
       const beaker = state.beakers.find((b) => isItemInBeakerZone(x, y, b));
 
       if (beaker) {
-        // Simulate dropping on beaker by updating item position
         const updatedItems = state.fallingItems.map((i) =>
           i.id === itemId ? { ...i, x: beaker.x, y: beaker.y } : i
         );
@@ -103,7 +122,6 @@ export const GameScreen: React.FC<GameScreenProps> = ({ onGameOver }) => {
   const panGesture = Gesture.Pan()
     .onBegin((e) => {
       const state = useGameStore.getState();
-      // Find closest item to touch point
       const touchRadius = 40;
       const item = state.fallingItems.find(
         (i) =>
@@ -119,9 +137,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({ onGameOver }) => {
       if (!state.draggingItemId) return;
 
       const updatedItems = state.fallingItems.map((i) =>
-        i.id === state.draggingItemId
-          ? { ...i, x: e.x, y: e.y }
-          : i
+        i.id === state.draggingItemId ? { ...i, x: e.x, y: e.y } : i
       );
       runOnJS(state.setFallingItems)(updatedItems);
     })
@@ -143,31 +159,26 @@ export const GameScreen: React.FC<GameScreenProps> = ({ onGameOver }) => {
 
   const isGhost = isPowerUpActive(store.activePowerUps, 'ghost');
 
+  const levelUpDescriptions: Record<number, string> = {
+    1: 'Speed increasing! Stay focused!',
+    2: 'Getting faster! Watch those beakers!',
+    3: 'New beaker colors incoming!',
+    4: 'Dual ingredients spawning!',
+    5: 'Maximum chaos mode!',
+  };
+
   return (
     <GestureHandlerRootView style={styles.rootContainer}>
       <GestureDetector gesture={panGesture}>
         <Animated.View style={[styles.container, containerStyle]}>
           {/* Neon grid background */}
-          <View style={styles.gridContainer}>
-            {Array.from({ length: 20 }).map((_, i) => (
-              <View
-                key={`h${i}`}
-                style={[
-                  styles.gridLine,
-                  { top: i * (height / 20), width: '100%', height: 1 },
-                ]}
-              />
-            ))}
-            {Array.from({ length: 12 }).map((_, i) => (
-              <View
-                key={`v${i}`}
-                style={[
-                  styles.gridLine,
-                  { left: i * (width / 12), height: '100%', width: 1 },
-                ]}
-              />
-            ))}
-          </View>
+          <NeonGrid />
+
+          {/* Skia glow layer for beakers and ingredients */}
+          <SkiaGlow
+            beakers={store.beakers}
+            fallingItems={store.fallingItems}
+          />
 
           {/* Beakers */}
           {store.beakers.map((beaker) => (
@@ -197,8 +208,8 @@ export const GameScreen: React.FC<GameScreenProps> = ({ onGameOver }) => {
             />
           ))}
 
-          {/* Particles */}
-          <ParticleSystem particles={store.particles} />
+          {/* Skia Particles (glow effect) */}
+          <SkiaParticles particles={store.particles} />
 
           {/* Scientist */}
           <Scientist
@@ -227,6 +238,16 @@ export const GameScreen: React.FC<GameScreenProps> = ({ onGameOver }) => {
             style={[styles.flashOverlay, flashStyle]}
             pointerEvents="none"
           />
+
+          {/* Level Up overlay */}
+          <LevelUpOverlay
+            visible={showLevelUp}
+            tier={levelUpTier}
+            description={
+              levelUpDescriptions[levelUpTier] || 'Speed increasing! Hang on!'
+            }
+            onComplete={() => setShowLevelUp(false)}
+          />
         </Animated.View>
       </GestureDetector>
     </GestureHandlerRootView>
@@ -240,14 +261,6 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: COLORS.background,
-  },
-  gridContainer: {
-    ...StyleSheet.absoluteFillObject,
-    opacity: 0.1,
-  },
-  gridLine: {
-    position: 'absolute',
-    backgroundColor: COLORS.gridLine,
   },
   flashOverlay: {
     ...StyleSheet.absoluteFillObject,
